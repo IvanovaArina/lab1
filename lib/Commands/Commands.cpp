@@ -4,11 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-void commands_init(void) {
-    pinMode(LED_PIN, OUTPUT);
-    digitalWrite(LED_PIN, LOW);
-    Serial.begin(SERIAL_BAUD);              // скоростная настройка UART/USB-serial
-}
+
 
 bool commands_process(const char *input) {
     if (strcasecmp(input, CMD_LED_ON) == 0) {
@@ -25,4 +21,11 @@ bool commands_process(const char *input) {
         printf("Unknown command: %s\r\n", input);
         return false;
     }
+
+    
+}
+//LAB2
+int check_code(const char *buf) {
+    if (buf == NULL) return 0;
+    return (strncmp(buf, CORRECT_CODE, CODE_LENGTH) == 0) ? 1 : 0;
 }

@@ -26,12 +26,11 @@ int serial_getchar(FILE *stream) {
     return c;
 }
 
-void input_init(void) {
+void io_init(void) {
+    
+    Serial.begin(SERIAL_BAUD);
     fdev_setup_stream(&serial_stdout, serial_putchar, NULL, _FDEV_SETUP_WRITE);
     stdout = &serial_stdout;
-}
-
-void output_init(void) {
     fdev_setup_stream(&serial_stdin, NULL, serial_getchar, _FDEV_SETUP_READ);
     stdin = &serial_stdin;
 }
@@ -55,5 +54,7 @@ void input_loop(void) {
         commands_process(line);// Сравниваем всю строку с константами
     
 }
+
+
 
 
