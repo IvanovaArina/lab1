@@ -3,7 +3,7 @@
 
 #define LED_PIN 13
 #define LINE_MAX 64
-#define SERIAL_BAUD 115200
+#define SERIAL_BAUD 9600
 #define CMD_LED_ON "led on"
 #define CMD_LED_OFF "led off"
 
@@ -40,6 +40,7 @@
 
 
 
+#define LDR_PIN A13   // аналоговый вход для LDR
 
 
 #endif

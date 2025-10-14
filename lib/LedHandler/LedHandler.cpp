@@ -4,7 +4,7 @@
 
 void led_init(void) {
     pinMode(LED_RED_PIN, OUTPUT);
-    pinMode(LED_GREEN_PIN, OUTPUT);
+    //pinMode(LED_GREEN_PIN, OUTPUT);
     //led_off();
 }
 
