@@ -9,8 +9,8 @@
 
 
 // LED pins (Arduino analog pins A13, A14 correspond to PF6, PF7)
-#define LED_RED_PIN   A14
-#define LED_GREEN_PIN A13
+#define LED_RED_PIN   13
+#define LED_GREEN_PIN 12
 
 // LCD pins (по твоей схеме)
 #define LCD_RS 12
@@ -32,6 +32,11 @@
 
 #define CORRECT_CODE "1234"
 #define CODE_LENGTH  4
+
+// --- Пины кнопок ---
+#define BTN_TOGGLE 2
+#define BTN_INC    4
+#define BTN_DEC    3
 
 
 
