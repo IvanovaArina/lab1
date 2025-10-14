@@ -3,7 +3,7 @@
 
 #define LED_PIN 13
 #define LINE_MAX 64
-#define SERIAL_BAUD 9600
+#define SERIAL_BAUD 115200
 #define CMD_LED_ON "led on"
 #define CMD_LED_OFF "led off"
 
@@ -37,6 +37,8 @@
 #define BTN_TOGGLE 2
 #define BTN_INC    4
 #define BTN_DEC    3
+
+
 
 
 

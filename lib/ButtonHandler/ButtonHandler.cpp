@@ -10,8 +10,8 @@ static bool lastDec = HIGH;
 // --- Инициализация кнопок ---
 void button_init(void) {
     pinMode(BTN_TOGGLE, INPUT_PULLUP);
-    pinMode(BTN_INC, INPUT_PULLUP);
-    pinMode(BTN_DEC, INPUT_PULLUP);
+    // pinMode(BTN_INC, INPUT_PULLUP);
+    // pinMode(BTN_DEC, INPUT_PULLUP);
 }
 
 // --- Проверка кнопки TOGGLE ---
