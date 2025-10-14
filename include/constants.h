@@ -41,6 +41,21 @@
 
 
 #define LDR_PIN A13   // аналоговый вход для LDR
+// ---------- Конфигурация ----------
+#define SENSOR_PIN        A13     // вход LDR
+#define LED_RED_PIN       13      // LED-индикатор
+#define ADC_MAX           1023.0f
+#define VREF              5.0f
+
+#define SENSOR_TYPE       2       // 2 = LDR
+
+// ---------- Параметры фильтров ----------
+#define MEDIAN_WINDOW 3
+#define WMA_WINDOW    5
+
+// ---------- Диапазон физической величины ----------
+#define PHYS_MIN  0.0f
+#define PHYS_MAX  10000.0f    // люкс, условно
 
 
 #endif

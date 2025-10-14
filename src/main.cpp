@@ -1,85 +1,142 @@
+// =============================================================
+// FreeRTOS Signal Conditioning Example (LDR version)
+// -------------------------------------------------------------
+// Цель работы:
+//   - Съём аналогового сигнала с фоторезистора (LDR);
+//   - Медианный фильтр ("соль и перец") + взвешенный скользящий фильтр;
+//   - Преобразование ADC -> Voltage -> Освещённость (Lux);
+//   - Отображение данных через Serial (printf) и управление LED:
+//        при "DARK" — LED горит.
+//
+// Настроено для Arduino Mega + FreeRTOS (Arduino_FreeRTOS.h)
+// =============================================================
+
 #include <Arduino.h>
 #include <Arduino_FreeRTOS.h>
 #include <task.h>
-#include "constants.h"
-#include "LedHandler.h"
+#include <string.h>
 #include "InputHandler.h"
-#include "LDRHandler.h"
-// === Глобальные переменные ===
-int rawValue = 0;
-float voltage = 0.0;
-char envStatus[10] = "INIT";
+#include "constants.h"
+#include "FiltersAndTransforms.h"
 
-// === Прототипы задач ===
-void TaskReadSensor(void *pvParameters);
+// ---------- Глобальные переменные ----------
+volatile int rawADC = 0;
+volatile float voltage = 0.0f;
+volatile float physical = 0.0f;
+char envStatus[12] = "INIT";
+
+int medianBuf[MEDIAN_WINDOW] = {0};
+int wmaBuf[WMA_WINDOW] = {0};
+int wmaIndex = 0;
+int wmaCount = 0;
+
+// ---------- Прототипы задач ----------
+void TaskReadAndProcess(void *pvParameters);
 void TaskDisplay(void *pvParameters);
 void TaskStatus(void *pvParameters);
 
-// === Функция setup() ===
+// ---------- Setup ----------
 void setup() {
-  io_init();
-  ldr_init();
-  led_init();
-  printf("FreeRTOS LDR example (Arduino Mega). Starting...\r\n");
+  io_init();  // инициализация Serial в вашей InputHandler
+  pinMode(LED_RED_PIN, OUTPUT);
+  digitalWrite(LED_RED_PIN, LOW);
 
-  // Создание задач FreeRTOS
-  xTaskCreate(TaskReadSensor, "LDR Sensor", 256, NULL, 2, NULL);
+  // Инициализация буферов
+  int firstVal = analogRead(SENSOR_PIN);
+  for (int i = 0; i < MEDIAN_WINDOW; i++) medianBuf[i] = firstVal;
+  for (int i = 0; i < WMA_WINDOW; i++) wmaBuf[i] = firstVal;
+
+  printf("FreeRTOS LDR Signal Conditioning started...\r\n");
+
+  // Создание задач
+  xTaskCreate(TaskReadAndProcess, "ReadProcess", 256, NULL, 2, NULL);
   xTaskCreate(TaskDisplay, "Display", 256, NULL, 1, NULL);
   xTaskCreate(TaskStatus, "Status", 256, NULL, 1, NULL);
 }
 
-// === Главный цикл FreeRTOS (loop() не используется) ===
-void loop() {}
+void loop() {}  // FreeRTOS сам управляет задачами
 
-// === Task 1: Считывание данных с LDR каждые 200 мс ===
-void TaskReadSensor(void *pvParameters) {
+// ---------- Task 1: Съём + обработка ----------
+void TaskReadAndProcess(void *pvParameters) {
   TickType_t lastWakeTime = xTaskGetTickCount();
   const TickType_t period = pdMS_TO_TICKS(200);
+  vTaskDelay(pdMS_TO_TICKS(10)); // сдвиг старта
 
   for (;;) {
-    rawValue = analogRead(LDR_PIN);
-    voltage = (rawValue / 1023.0f) * 5.0f; // перевод в вольты (0–5В)
+    int sample = analogRead(SENSOR_PIN);
 
+    // медианный фильтр
+    int med = median_filter3(sample, medianBuf);
+    if (abs(sample - med) > 20) sample = med; // устраняем выбросы
 
-    // обновление статуса среды
-    if (voltage < 1.5)
-      strcpy(envStatus, "DARK");
-    else if (voltage > 3.0)
-      strcpy(envStatus, "BRIGHT");
-    else
-      strcpy(envStatus, "NORMAL");
+    // скользящее усреднение
+    float smoothADC = weighted_moving_average(sample, wmaBuf, wmaIndex, wmaCount);
 
+    // преобразование
+    float v = adc_to_voltage((int)round(smoothADC));
+    float lux = voltage_to_physical(v);
+    lux = saturate(lux, PHYS_MIN, PHYS_MAX);
+
+    // обновление глобальных переменных
+    taskENTER_CRITICAL();
+      rawADC = (int)round(smoothADC);
+      voltage = v;
+      physical = lux;
+    taskEXIT_CRITICAL();
+
+    update_env_status(lux, envStatus);
     vTaskDelayUntil(&lastWakeTime, period);
   }
 }
 
-// === Task 2: Периодический отчёт каждые 500 мс ===
+// ---------- Task 2: Отчёт + управление LED ----------
 void TaskDisplay(void *pvParameters) {
   TickType_t lastWakeTime = xTaskGetTickCount();
   const TickType_t period = pdMS_TO_TICKS(500);
+  vTaskDelay(pdMS_TO_TICKS(50));
 
   for (;;) {
     unsigned long t = millis();
-    printf("REPORT | t=%lu ms | raw=%d | V=%.2f V | ENV=%s\r\n", t, rawValue, voltage, envStatus);
+    int adcVal;
+    float v, lux;
+    char status[12];
 
+    taskENTER_CRITICAL();
+      adcVal = rawADC;
+      v = voltage;
+      lux = physical;
+      strncpy(status, envStatus, sizeof(status));
+    taskEXIT_CRITICAL();
 
-    // управление светодиодом
-    if (strcmp(envStatus, "DARK") == 0)
-      digitalWrite(LED_RED_PIN , HIGH);
+    printf("REPORT | t=%lu ms | ADC=%d | V=%.3f V | Lux=%.1f | Status=%s\r\n",
+           t, adcVal, v, lux, status);
+
+    // управление LED: зажечь, если темно
+    if (strcmp(status, "DARK") == 0)
+      digitalWrite(LED_RED_PIN, HIGH);
     else
-      digitalWrite(LED_RED_PIN , LOW);
+      digitalWrite(LED_RED_PIN, LOW);
 
     vTaskDelayUntil(&lastWakeTime, period);
   }
 }
 
-// === Task 3: Статус системы каждые 5 с ===
+// ---------- Task 3: Общий статус ----------
 void TaskStatus(void *pvParameters) {
   TickType_t lastWakeTime = xTaskGetTickCount();
   const TickType_t period = pdMS_TO_TICKS(5000);
+  vTaskDelay(pdMS_TO_TICKS(100));
 
   for (;;) {
-    printf("[STATUS] %s (V=%.2f)\r\n", envStatus, voltage);
+    float v, lux;
+    char status[12];
+    taskENTER_CRITICAL();
+      v = voltage;
+      lux = physical;
+      strncpy(status, envStatus, sizeof(status));
+    taskEXIT_CRITICAL();
+
+    printf("[STATUS] %s | V=%.3f V | Lux=%.1f\r\n", status, v, lux);
     vTaskDelayUntil(&lastWakeTime, period);
   }
 }
