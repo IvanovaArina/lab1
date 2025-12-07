@@ -1,151 +1,35 @@
-// =============================================================
-// FreeRTOS Signal Conditioning Example (LDR version)
-// -------------------------------------------------------------
-// Цель работы:
-//   - Съём аналогового сигнала с фоторезистора (LDR);
-//   - Медианный фильтр ("соль и перец") + взвешенный скользящий фильтр;
-//   - Преобразование ADC -> Voltage -> Освещённость (Lux);
-//   - Отображение данных через Serial (printf) и управление LED:
-//        при "DARK" — LED горит.
-//
-// Настроено для Arduino Mega + FreeRTOS (Arduino_FreeRTOS.h)
-// =============================================================
-
-// Подключение необходимых библиотек и пользовательских файлов
 #include <Arduino.h>
-#include <Arduino_FreeRTOS.h>
-#include <task.h>
-#include <string.h>
-#include "InputHandler.h"
+
 #include "constants.h"
-#include "FiltersAndTransforms.h"
+#include "LcdHandler.h"
+#include "KeyPadHandler.h"
+#include "RelayHandler.h"
+#include "Commands.h"
 
-// ---------- Глобальные переменные ----------
-// Объявление переменных, которые будут доступны всем задачам программы
-volatile int rawADC = 0; // Хранит обработанное значение с аналогового входа (АЦП) после фильтрации. volatile означает, что переменная может изменяться разными задачами одновременно
-volatile float voltage = 0.0f; // Хранит напряжение в вольтах, рассчитанное из значения АЦП
-volatile float physical = 0.0f; // Хранит освещенность в люксах, рассчитанную из напряжения
-char envStatus[12] = "INIT"; // Массив символов (строка) на 12 символов для хранения статуса освещенности ("INIT" — начальное значение, потом будет "DARK", "NORMAL" или "BRIGHT")
-
-int medianBuf[MEDIAN_WINDOW] = {0}; // Массив для медианного фильтра, хранит последние 3 значения с датчика (размер задается константой MEDIAN_WINDOW из constants.h), изначально заполнен нулями
-int wmaBuf[WMA_WINDOW] = {0}; // Массив для взвешенного скользящего фильтра, хранит последние значения с датчика (размер задается константой WMA_WINDOW), изначально заполнен нулями
-int wmaIndex = 0; // Указывает, в какую ячейку массива wmaBuf записывать следующее значение
-int wmaCount = 0; // Считает, сколько значений уже записано в wmaBuf, чтобы знать, сколько использовать для усреднения
-
-// ---------- Прототипы задач ----------
-// Объявление функций (задач), которые будут выполняться в FreeRTOS
-void TaskReadAndProcess(void *pvParameters); // Задача для чтения данных с датчика и их обработки
-void TaskDisplay(void *pvParameters); // Задача для вывода данных в Serial и управления светодиодом
-void TaskStatus(void *pvParameters); // Задача для периодического вывода статуса освещенности
-
-// ---------- Setup ----------
-// Функция setup выполняется один раз при старте Arduino
 void setup() {
-  io_init(); // Вызывает функцию из InputHandler.h для инициализации Serial (настройки вывода данных в монитор порта, например, Serial.begin(9600))
-  pinMode(LED_RED_PIN, OUTPUT); // Настраивает пин светодиода (LED_RED_PIN — константа из constants.h) как выход для управления светодиодом
-  digitalWrite(LED_RED_PIN, LOW); // Устанавливает низкий уровень (0 вольт) на пине светодиода, чтобы он был выключен при старте
+    lcd_init();       // LCD ← stdout
+    keypad_init();    // KeyPad ← stdin
+    relay_init();
+    commands_init();
 
-  // Инициализация буферов для фильтров
-  int firstVal = analogRead(SENSOR_PIN); // Читает первое значение с аналогового пина, к которому подключен фоторезистор (SENSOR_PIN — константа из constants.h). Значение от 0 до 1023
-  for (int i = 0; i < MEDIAN_WINDOW; i++) medianBuf[i] = firstVal; // Заполняет массив медианного фильтра (medianBuf) первым значением с датчика, чтобы фильтр не начинал с нулей
-  for (int i = 0; i < WMA_WINDOW; i++) wmaBuf[i] = firstVal; // Заполняет массив скользящего фильтра (wmaBuf) первым значением с датчика
-
-  printf("FreeRTOS LDR Signal Conditioning started...\r\n"); // Выводит в Serial сообщение о запуске программы. \r\n — символы перевода строки для корректного отображения
-
-  // Создание задач FreeRTOS
-  xTaskCreate(TaskReadAndProcess, "ReadProcess", 256, NULL, 2, NULL); // Создает задачу TaskReadAndProcess с именем "ReadProcess", выделяет 256 байт памяти, приоритет 2 (высокий), без параметров
-  xTaskCreate(TaskDisplay, "Display", 256, NULL, 1, NULL); // Создает задачу TaskDisplay с именем "Display", выделяет 256 байт, приоритет 1 (низкий)
-  xTaskCreate(TaskStatus, "Status", 256, NULL, 1, NULL); // Создает задачу TaskStatus с именем "Status", выделяет 256 байт, приоритет 1
+    printf("Relay control\n");
 }
 
-// Функция loop пустая, так как FreeRTOS управляет задачами самостоятельно
-void loop() {} // Ничего не делает, все управление идет через задачи FreeRTOS
+void loop() {
+    // читаем символ с клавиатуры
+    char key = keypad_get_key();
 
-// ---------- Task 1: Съём + обработка ----------
-// Задача для чтения данных с фоторезистора и их обработки
-void TaskReadAndProcess(void *pvParameters) {
-  TickType_t lastWakeTime = xTaskGetTickCount(); // Сохраняет текущее время (в тиках FreeRTOS) для синхронизации выполнения задачи
-  const TickType_t period = pdMS_TO_TICKS(200); // Задает период выполнения задачи — 200 миллисекунд (pdMS_TO_TICKS преобразует миллисекунды в тики FreeRTOS)
-  vTaskDelay(pdMS_TO_TICKS(10)); // Задерживает старт задачи на 10 миллисекунд, чтобы избежать конфликтов с другими задачами
+    if (key == 0) return;  // нет нажатия
 
-  for (;;) { // Бесконечный цикл, чтобы задача выполнялась постоянно
-    int sample = analogRead(SENSOR_PIN); // Читает новое значение с аналогового пина фоторезистора (от 0 до 1023)
+    if (key == 'A') {
+        commands_process("relay on");
+    }
+    else if (key == 'B') {
+        commands_process("relay off");
+    }
+    else {
+        printf("Key: %c\n", key); // просто вывести на LCD
+    }
 
-    // Применение медианного фильтра для устранения выбросов ("соль и перец")
-    int med = median_filter3(sample, medianBuf); // Вызывает функцию медианного фильтра, передавая новое значение и буфер medianBuf. Возвращает медиану трех значений
-    if (abs(sample - med) > 20) sample = med; // Если новое значение отличается от медианы больше чем на 20, заменяет его медианой (убирает выбросы). abs — функция модуля числа
-
-    // Применение взвешенного скользящего фильтра для сглаживания
-    float smoothADC = weighted_moving_average(sample, wmaBuf, wmaIndex, wmaCount); // Вызывает функцию скользящего фильтра, передавая значение, буфер, индекс и счетчик. Возвращает сглаженное значение
-
-    // Преобразование данных
-    float v = adc_to_voltage((int)round(smoothADC)); // Преобразует сглаженное значение АЦП в напряжение (вольты). round округляет число до целого
-    float lux = voltage_to_physical(v); // Преобразует напряжение в освещенность (люксы)
-    lux = saturate(lux, PHYS_MIN, PHYS_MAX); // Ограничивает освещенность между минимальным (PHYS_MIN) и максимальным (PHYS_MAX) значениями, чтобы избежать нереальных чисел
-
-    // Обновление глобальных переменных
-    taskENTER_CRITICAL(); // Блокирует другие задачи для безопасного обновления глобальных переменных
-      rawADC = (int)round(smoothADC); // Сохраняет сглаженное значение АЦП в rawADC
-      voltage = v; // Сохраняет рассчитанное напряжение
-      physical = lux; // Сохраняет рассчитанную освещенность
-    taskEXIT_CRITICAL(); // Разблокирует другие задачи
-
-    update_env_status(lux, envStatus); // Обновляет статус освещенности ("DARK", "NORMAL", "BRIGHT") в зависимости от значения люксов
-    vTaskDelayUntil(&lastWakeTime, period); // Приостанавливает задачу до следующего выполнения через 200 миллисекунд
-  }
-}
-
-// ---------- Task 2: Отчёт + управление LED ----------
-// Задача для вывода данных в Serial и управления светодиодом
-void TaskDisplay(void *pvParameters) {
-  TickType_t lastWakeTime = xTaskGetTickCount(); // Сохраняет текущее время для синхронизации
-  const TickType_t period = pdMS_TO_TICKS(500); // Задает период выполнения — 500 миллисекунд (каждые полсекунды)
-  vTaskDelay(pdMS_TO_TICKS(50)); // Задерживает старт задачи на 50 миллисекунд для смещения относительно других задач
-
-  for (;;) { // Бесконечный цикл для постоянного выполнения
-    unsigned long t = millis(); // Получает текущее время в миллисекундах с момента старта Arduino
-    int adcVal; // Локальная переменная для хранения значения АЦП
-    float v, lux; // Локальные переменные для хранения напряжения и освещенности
-    char status[12]; // Локальный массив для копии статуса освещенности
-
-    taskENTER_CRITICAL(); // Блокирует другие задачи для безопасного чтения глобальных переменных
-      adcVal = rawADC; // Копирует значение АЦП
-      v = voltage; // Копирует напряжение
-      lux = physical; // Копирует освещенность
-      strncpy(status, envStatus, sizeof(status)); // Копирует строку статуса в локальный массив
-    taskEXIT_CRITICAL(); // Разблокирует другие задачи
-
-    printf("REPORT | t=%lu ms | ADC=%d | V=%.3f V | Lux=%.1f | Status=%s\r\n",
-           t, adcVal, v, lux, status); // Выводит отчет в Serial: время, АЦП, напряжение, люксы и статус. %lu, %d, %.3f, %.1f, %s — форматы для чисел и строк
-
-    // Управление светодиодом
-    if (strcmp(status, "DARK") == 0) // Проверяет, равен ли статус строке "DARK" (темно). strcmp сравнивает строки
-      digitalWrite(LED_RED_PIN, HIGH); // Включает светодиод (HIGH = 5 вольт)
-    else
-      digitalWrite(LED_RED_PIN, LOW); // Выключает светодиод (LOW = 0 вольт)
-
-    vTaskDelayUntil(&lastWakeTime, period); // Приостанавливает задачу до следующего выполнения через 500 миллисекунд
-  }
-}
-
-// ---------- Task 3: Общий статус ----------
-// Задача для периодического вывода статуса освещенности
-void TaskStatus(void *pvParameters) {
-  TickType_t lastWakeTime = xTaskGetTickCount(); // Сохраняет текущее время для синхронизации
-  const TickType_t period = pdMS_TO_TICKS(5000); // Задает период выполнения — 5000 миллисекунд (5 секунд)
-  vTaskDelay(pdMS_TO_TICKS(100)); // Задерживает старт задачи на 100 миллисекунд для смещения
-
-  for (;;) { // Бесконечный цикл для постоянного выполнения
-    float v, lux; // Локальные переменные для хранения напряжения и освещенности
-    char status[12]; // Локальный массив для копии статуса освещенности
-
-    taskENTER_CRITICAL(); // Блокирует другие задачи для безопасного чтения
-      v = voltage; // Копирует напряжение
-      lux = physical; // Копирует освещенность
-      strncpy(status, envStatus, sizeof(status)); // Копирует строку статуса
-    taskEXIT_CRITICAL(); // Разблокирует другие задачи
-
-    printf("[STATUS] %s | V=%.3f V | Lux=%.1f\r\n", status, v, lux); // Выводит статус в Serial: текущий режим, напряжение и освещенность
-    vTaskDelayUntil(&lastWakeTime, period); // Приостанавливает задачу до следующего выполнения через 5 секунд
-  }
+    delay(150);
 }

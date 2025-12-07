@@ -57,5 +57,8 @@
 #define PHYS_MIN  0.0f
 #define PHYS_MAX  10000.0f    // люкс, условно
 
+#define RELAY_PIN 5
+
+
 
 #endif
