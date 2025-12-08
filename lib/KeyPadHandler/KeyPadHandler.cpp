@@ -55,9 +55,8 @@ char keypad_get_key(void) {// returns 0 if no key pressed, otherwise the char
 }
 
 int keypad_get_char(FILE *stream) {
-    char k = 0;
-    while (k == 0) {
-        k =keypad_get_key();
-    }
-    return (int)k;
+    char k = keypad_get_key();  // НЕ блокирующая функция
+    if (k == 0)
+        return _FDEV_EOF;       // НЕТ СИМВОЛА -> stdin ничего не получил
+    return (int)k;              // есть символ
 } // for FDEV_SETUP_STREAM

@@ -24,3 +24,13 @@ int lcd_putchar(char c, FILE *stream) {
     }
     return 0; // Успех
 }
+// ←←← НОВЫЕ ФУНКЦИИ
+void lcd_home(void) {
+    lcd.setCursor(0, 0);
+}
+
+void lcd_clear_line(uint8_t line) {
+    lcd.setCursor(0, line);
+    lcd.print("                "); // 16 пробелов
+    lcd.setCursor(0, line);
+}

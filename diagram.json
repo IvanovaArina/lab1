@@ -14,8 +14,43 @@
       "rotate": 90,
       "attrs": { "value": "220" }
     },
-    { "type": "wokwi-relay-module", "id": "relay1", "top": 528.2, "left": 86.4, "attrs": {} },
-    { "type": "wokwi-potentiometer", "id": "pot1", "top": 209.9, "left": -384.2, "attrs": {} }
+    { "type": "wokwi-potentiometer", "id": "pot1", "top": 209.9, "left": -384.2, "attrs": {} },
+    {
+      "type": "wokwi-led",
+      "id": "led1",
+      "top": 534,
+      "left": -245.8,
+      "attrs": { "color": "green" }
+    },
+    { "type": "wokwi-led", "id": "led2", "top": 534, "left": -188.2, "attrs": { "color": "red" } },
+    {
+      "type": "wokwi-led",
+      "id": "led3",
+      "top": 534,
+      "left": -130.6,
+      "attrs": { "color": "blue" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 599.15,
+      "left": -297.6,
+      "attrs": { "value": "220" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r2",
+      "top": 599.15,
+      "left": -192,
+      "attrs": { "value": "220" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r4",
+      "top": 599.15,
+      "left": -86.4,
+      "attrs": { "value": "220" }
+    }
   ],
   "connections": [
     [ "mega:GND.1", "lcd1:VSS", "black", [ "v-38.4", "h-29", "v-38.4", "h0" ] ],
@@ -68,12 +103,18 @@
       "green",
       [ "v-9.6", "h59.7", "v67.2", "h76.8", "v57.6", "h163.2", "v-96" ]
     ],
-    [ "mega:GND.2", "relay1:GND", "black", [ "v0" ] ],
-    [ "mega:5V", "relay1:VCC", "red", [ "v0" ] ],
-    [ "mega:6", "relay1:IN", "green", [ "v0" ] ],
     [ "pot1:GND", "mega:GND.1", "black", [ "v57.6", "h115.2" ] ],
     [ "pot1:VCC", "mega:5V", "red", [ "v172.8", "h143.2" ] ],
-    [ "pot1:SIG", "mega:A0", "green", [ "v192", "h201.2" ] ]
+    [ "pot1:SIG", "mega:A0", "green", [ "v192", "h201.2" ] ],
+    [ "mega:GND.2", "led1:C", "black", [ "v0" ] ],
+    [ "mega:GND.2", "led2:C", "black", [ "v0" ] ],
+    [ "mega:GND.2", "led3:C", "black", [ "v0" ] ],
+    [ "led1:A", "r1:1", "green", [ "v0" ] ],
+    [ "r1:2", "mega:6", "green", [ "v0" ] ],
+    [ "led2:A", "r2:1", "green", [ "v0" ] ],
+    [ "r2:2", "mega:5", "green", [ "v0" ] ],
+    [ "led3:A", "r4:1", "green", [ "v0" ] ],
+    [ "r4:2", "mega:4", "green", [ "v-134.4", "h-112.2" ] ]
   ],
   "dependencies": {}
 }
