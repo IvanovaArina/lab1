@@ -1,53 +1,66 @@
 #include <Arduino_FreeRTOS.h>
 #include <stdio.h>
+
 #include "Tasks.h"
-#include "MotorDriver.h"
-#include "MotorLogic.h"
 #include "KeyPadHandler.h"
 #include "LcdHandler.h"
 
-static void TaskCommand(void *p) {
+#include "SensorHandler.h"
+#include "RelayHandler.h"
+#include "ControlLogic.h"
+
+// -----------------------------
+// Task: Keypad → изменение SetPoint
+// -----------------------------
+static void TaskKeypad(void *p) {
     for (;;) {
         int c = getchar();
         if (c > 0) {
-            switch (c) {
-                case '1': motor_set_percent(-100); break;
-                case '3': motor_set_percent(100); break;
-                case '2': motor_inc(); break;
-                case '8': motor_dec(); break;
-                case '5': motor_stop(); break;
-                case 'A':
-                case 'a': motor_set_max(); break;
-                case '0': motor_set_percent(0); break;
+            switch ((char)c) {
+                case '2': control_set_setpoint(control_get_setpoint() + 1); break;
+                case '8': control_set_setpoint(control_get_setpoint() - 1); break;
+                case '5': control_set_setpoint(25); break;
+                case '0': control_set_setpoint(0);  break;
+                default: break;
             }
         }
-        vTaskDelay(pdMS_TO_TICKS(30));
+        vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
 
-static void TaskMotor(void *p) {
+// -----------------------------
+// Task: Sensor + Control logic
+// -----------------------------
+static void TaskControl(void *p) {
     for (;;) {
-        motor_driver_apply();
-        vTaskDelay(pdMS_TO_TICKS(20));
+        int t = sensor_read_temperature();
+        control_update(t);
+        vTaskDelay(pdMS_TO_TICKS(200));
     }
 }
 
-static void TaskReporter(void *p) {
+// -----------------------------
+// Task: LCD output
+// -----------------------------
+static void TaskLCD(void *p) {
     TickType_t last = xTaskGetTickCount();
     for (;;) {
-        const char *dir =
-            (motor_get_direction() > 0) ? "FWD" :
-            (motor_get_direction() < 0) ? "BACK" :
-                                          "STOP";
+        int sp = control_get_setpoint();
+        int t  = sensor_read_temperature();
+        int st = relay_get_state();
 
-        printf("\nP=%4d%% %-5s", motor_get_power(), dir);
+        printf("SP=%2dC\n", sp);
+        printf("T=%2dC %s", t, st ? "ON " : "OFF");
 
-        vTaskDelayUntil(&last, pdMS_TO_TICKS(1000));
+        vTaskDelayUntil(&last, pdMS_TO_TICKS(400));
     }
 }
 
+// -----------------------------
+// tasks_start()
+// -----------------------------
 void tasks_start(void) {
-    xTaskCreate(TaskCommand,  "CMD",   256, NULL, 2, NULL);
-    xTaskCreate(TaskMotor,    "MOTOR", 256, NULL, 2, NULL);
-    xTaskCreate(TaskReporter, "REP",   256, NULL, 1, NULL);
+    xTaskCreate(TaskKeypad,  "KEYPAD", 256, NULL, 2, NULL);
+    xTaskCreate(TaskControl, "CTRL",   256, NULL, 2, NULL);
+    xTaskCreate(TaskLCD,     "LCD",    256, NULL, 1, NULL);
 }
