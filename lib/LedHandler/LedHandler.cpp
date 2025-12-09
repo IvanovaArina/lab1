@@ -2,23 +2,14 @@
 #include <Arduino.h>
 #include "constants.h"
 
-void led_init(void) {
-    pinMode(LED_RED_PIN, OUTPUT);
-    //pinMode(LED_GREEN_PIN, OUTPUT);
-    //led_off();
+static uint8_t led_pin;
+
+void led_init(uint8_t pin) {
+    led_pin = pin;
+    pinMode(led_pin, OUTPUT);
+    digitalWrite(led_pin, LOW);
 }
 
-void led_red_on(void) {
-    digitalWrite(LED_RED_PIN, HIGH);
-    digitalWrite(LED_GREEN_PIN, LOW);
-}
-
-void led_green_on(void) {
-    digitalWrite(LED_GREEN_PIN, HIGH);
-    digitalWrite(LED_RED_PIN, LOW);
-}
-
-void led_off(void) {
-    digitalWrite(LED_RED_PIN, LOW);
-    digitalWrite(LED_GREEN_PIN, LOW);
+void led_set(bool on) {
+    digitalWrite(led_pin, on ? HIGH : LOW);
 }

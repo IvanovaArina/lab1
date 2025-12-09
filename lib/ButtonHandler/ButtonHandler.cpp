@@ -1,51 +1,36 @@
 #include "ButtonHandler.h"
-#include "constants.h"
 
+static uint8_t button_pin;
 
-// --- Последние состояния для антидребезга ---
-static bool lastToggle = HIGH;
-static bool lastInc = HIGH;
-static bool lastDec = HIGH;
+static bool lastButtonState = LOW;
+static bool debouncedState = LOW;
 
-// --- Инициализация кнопок ---
-void button_init(void) {
-    pinMode(BTN_TOGGLE, INPUT_PULLUP);
-    // pinMode(BTN_INC, INPUT_PULLUP);
-    // pinMode(BTN_DEC, INPUT_PULLUP);
+static unsigned long lastDebounceTime = 0;
+static const unsigned long debounceDelay = 50;
+
+void button_init(uint8_t pin) {
+    button_pin = pin;
+    pinMode(button_pin, INPUT);  // по твоей схеме
 }
 
-// --- Проверка кнопки TOGGLE ---
-int button_toggle_pressed(void) {
-    bool current = digitalRead(BTN_TOGGLE);
-    int pressed = 0;
-    if (current == LOW && lastToggle == HIGH) {
-        pressed = 1;
-        delay(50);
-    }
-    lastToggle = current;
-    return pressed;
-}
+bool button_read() {
+    bool reading = digitalRead(button_pin); // HIGH = нажата
 
-// --- Проверка кнопки INC ---
-int button_inc_pressed(void) {
-    bool current = digitalRead(BTN_INC);
-    int pressed = 0;
-    if (current == LOW && lastInc == HIGH) {
-        pressed = 1;
-        delay(50);
+    if (reading != lastButtonState) {
+        lastDebounceTime = millis();
     }
-    lastInc = current;
-    return pressed;
-}
 
-// --- Проверка кнопки DEC ---
-int button_dec_pressed(void) {
-    bool current = digitalRead(BTN_DEC);
-    int pressed = 0;
-    if (current == LOW && lastDec == HIGH) {
-        pressed = 1;
-        delay(50);
+    if (millis() - lastDebounceTime > debounceDelay) {
+        if (reading != debouncedState) {
+            debouncedState = reading;
+
+            if (debouncedState == HIGH) {
+                lastButtonState = reading;
+                return true;
+            }
+        }
     }
-    lastDec = current;
-    return pressed;
+
+    lastButtonState = reading;
+    return false;
 }
