@@ -1,26 +1,26 @@
 #include <Arduino.h>
-#include "fsm.h"
-#include "ButtonHandler.h"
-#include "LedHandler.h"
-#include "InputHandler.h"
-
-const int LED_PIN = 13;
-const int BUTTON_PIN = 2;
+#include "Tasks.h"
+#include "config.h"
+#include "lights.h"
 
 void setup() {
-    io_init();
+  Serial.begin(115200);
 
-    led_init(LED_PIN);
-    button_init(BUTTON_PIN);
-    fsm_init();
+  pinMode(EW_GREEN_PIN,  OUTPUT);
+  pinMode(EW_YELLOW_PIN, OUTPUT);
+  pinMode(EW_RED_PIN,    OUTPUT);
 
-    printf("=== Лаба 6.1: FSM Button-LED ===\n\r");
-    printf("Состояние: OFF\n\r");
+  pinMode(NS_GREEN_PIN,  OUTPUT);
+  pinMode(NS_YELLOW_PIN, OUTPUT);
+  pinMode(NS_RED_PIN,    OUTPUT);
+
+  pinMode(NS_REQ_BTN_PIN, INPUT);
+  pinMode(EW_REQ_BTN_PIN, INPUT);
+
+  // старт задач
+  tasks_start();
 }
 
 void loop() {
-    bool pressed = button_read();  // debounce
-    fsm_update(pressed);
-
-    led_set(fsm_getState() == STATE_ON);
+  // пусто — всё делает FreeRTOS
 }

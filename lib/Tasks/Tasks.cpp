@@ -1,72 +1,166 @@
+#include "Tasks.h"
+#include "fsm.h"
+#include "config.h"
+
 #include <Arduino_FreeRTOS.h>
-#include <stdio.h>
+#include <semphr.h>
 #include <Arduino.h>
 
-#include "Tasks.h"
-#include "KeyPadHandler.h"
-#include "LcdHandler.h"
-#include "SensorHandler.h"
-#include "MotorController.h"
-#include "PidController.h"
+// ===== Семафоры =====
+SemaphoreHandle_t xNSRequestSemaphore;
+SemaphoreHandle_t xEWRequestSemaphore;
 
-static void TaskKeypad(void *p)
+// ===== Прототипы задач =====
+void vTaskTrafficController(void *pvParameters);
+void vTaskButtons(void *pvParameters);
+
+
+// ============================================================================
+//                              tasks_start()
+// ============================================================================
+void tasks_start(void)
 {
-    for (;;) {
-        int c = getchar();
-        if (c > 0) pid_key((char)c);
-        vTaskDelay(pdMS_TO_TICKS(60));
+    // создаём семафоры
+    xNSRequestSemaphore = xSemaphoreCreateBinary();
+    xEWRequestSemaphore = xSemaphoreCreateBinary();
+
+    // задача FSM
+    xTaskCreate(
+        vTaskTrafficController,
+        "Traffic",
+        256,
+        NULL,
+        2,
+        NULL
+    );
+
+    // задача кнопок
+    xTaskCreate(
+        vTaskButtons,
+        "Buttons",
+        128,
+        NULL,
+        3,
+        NULL
+    );
+}
+
+
+
+// ============================================================================
+//                              Задача кнопок
+// ============================================================================
+void vTaskButtons(void *pvParameters)
+{
+    bool lastNS = LOW;
+    bool lastEW = LOW;
+
+    for (;;)
+    {
+        bool nsNow = digitalRead(NS_REQ_BTN_PIN);
+        bool ewNow = digitalRead(EW_REQ_BTN_PIN);
+
+        // фронт NS
+        if (nsNow && !lastNS)
+        {
+            if (gCurrentState == STATE_EW_GREEN_NS_RED)
+            {
+                xSemaphoreGive(xNSRequestSemaphore);
+                Serial.println("NS button: request accepted");
+            }
+            else
+                Serial.println("NS button: ignored (not red)");
+        }
+
+        // фронт EW
+        if (ewNow && !lastEW)
+        {
+            if (gCurrentState == STATE_EW_RED_NS_GREEN)
+            {
+                xSemaphoreGive(xEWRequestSemaphore);
+                Serial.println("EW button: request accepted");
+            }
+            else
+                Serial.println("EW button: ignored (not red)");
+        }
+
+        lastNS = nsNow;
+        lastEW = ewNow;
+
+        vTaskDelay(pdMS_TO_TICKS(BUTTON_POLL_MS));
     }
 }
 
-static void TaskControl(void *p)
+
+
+// ============================================================================
+//                              Задача FSM
+// ============================================================================
+void vTaskTrafficController(void *pvParameters)
 {
-    for (;;) {
-        int pv = sensor_read();
-        int sp = pid_get_sp();
-        int out = pid_compute(sp, pv);
+    TrafficState state = STATE_EW_GREEN_NS_RED;
+    static TrafficState prevState = (TrafficState)(-1);
 
-        motor_apply(out);
+    for (;;)
+    {
+        // ===== Печать состояния =====
+        if (state != prevState)
+        {
+            switch (state)
+            {
+                case STATE_EW_GREEN_NS_RED:     Serial.println("STATE: EW_GREEN_NS_RED"); break;
+                case STATE_EW_YELLOW_NS_RED:    Serial.println("STATE: EW_YELLOW_NS_RED"); break;
+                case STATE_ALL_RED_TO_NS:       Serial.println("STATE: ALL_RED_TO_NS"); break;
+                case STATE_EW_RED_NS_GREEN:     Serial.println("STATE: EW_RED_NS_GREEN"); break;
+                case STATE_EW_RED_NS_YELLOW:    Serial.println("STATE: EW_RED_NS_YELLOW"); break;
+                case STATE_ALL_RED_TO_EW:       Serial.println("STATE: ALL_RED_TO_EW"); break;
+            }
+            prevState = state;
+        }
 
-        vTaskDelay(pdMS_TO_TICKS(50));
+        // глобальное состояние
+        gCurrentState = state;
+
+        // отрисовываем лампы
+        fsm_tick(state);
+
+
+        // ===== ЛОГИКА ПЕРЕХОДОВ =====
+        switch (state)
+        {
+            case STATE_EW_GREEN_NS_RED:
+                xSemaphoreTake(xNSRequestSemaphore, portMAX_DELAY);
+                state = STATE_EW_YELLOW_NS_RED;
+                break;
+
+            case STATE_EW_YELLOW_NS_RED:
+                vTaskDelay(pdMS_TO_TICKS(YELLOW_TIME_MS));
+                state = STATE_ALL_RED_TO_NS;
+                break;
+
+            case STATE_ALL_RED_TO_NS:
+                vTaskDelay(pdMS_TO_TICKS(ALL_RED_TIME_MS));
+                state = STATE_EW_RED_NS_GREEN;
+                break;
+
+            case STATE_EW_RED_NS_GREEN:
+                xSemaphoreTake(xEWRequestSemaphore, portMAX_DELAY);
+                state = STATE_EW_RED_NS_YELLOW;
+                break;
+
+            case STATE_EW_RED_NS_YELLOW:
+                vTaskDelay(pdMS_TO_TICKS(YELLOW_TIME_MS));
+                state = STATE_ALL_RED_TO_EW;
+                break;
+
+            case STATE_ALL_RED_TO_EW:
+                vTaskDelay(pdMS_TO_TICKS(ALL_RED_TIME_MS));
+
+                while (xSemaphoreTake(xNSRequestSemaphore, 0) == pdTRUE);
+                while (xSemaphoreTake(xEWRequestSemaphore, 0) == pdTRUE);
+
+                state = STATE_EW_GREEN_NS_RED;
+                break;
+        }
     }
-}
-
-static void TaskLCD(void *p)
-{
-    TickType_t last = xTaskGetTickCount();
-
-    for (;;) {
-        lcd_home();
-        printf("SP=%3d\n", pid_get_sp());
-        printf("PV=%3d OUT=%3d", sensor_read(), pid_get_out());
-
-        vTaskDelayUntil(&last, pdMS_TO_TICKS(300));
-    }
-}
-
-static void TaskPlotter(void *p)
-{
-    TickType_t last = xTaskGetTickCount();
-
-    for (;;) {
-        Serial.print(pid_get_sp());
-        Serial.print(",");
-        Serial.print(sensor_read());
-        Serial.print(",");
-        Serial.println(pid_get_out());
-
-        vTaskDelayUntil(&last, pdMS_TO_TICKS(50));
-    }
-}
-
-void tasks_start()
-{
-    sensor_init();
-    motor_init();
-    pid_init();
-
-    xTaskCreate(TaskKeypad,  "KEY",  256, NULL, 2, NULL);
-    xTaskCreate(TaskControl, "CTRL", 256, NULL, 3, NULL);
-    xTaskCreate(TaskLCD,     "LCD",  256, NULL, 1, NULL);
-    xTaskCreate(TaskPlotter, "PLOT", 256, NULL, 1, NULL);
 }
